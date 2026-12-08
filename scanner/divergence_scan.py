@@ -10,12 +10,12 @@ Rules come from a 60-day backtest (Sep-Dec 2026) on all F&O stocks:
     prev close and today's open (normal), pivot/CPR (bonus, no stars)
   - rating: 3 stars = a strong level plus 1+ more level, 2 stars = 1 strong level
     regular divergence needs 2-3 stars, hidden divergence needs 3 stars
-  - entry: stop-entry order just beyond the trigger (the high/low between the two swings),
-    valid till 10:45; setups already past their trigger at scan time are skipped
-    (replay: market entry at 9:40 made ~+0.03R/trade, trigger entry ~+0.16R/trade)
+  - entry: at market on the next candle once the divergence is confirmed; only divergences
+    confirmed by the last closed candle are shown, older ones are skipped as late
+    (backtest: next-candle entry ~+0.15R/trade, 5 min late ~+0.09R, 10 min late ~+0.04R)
   - stop just beyond the divergence swing, one target at 2.5R
-  - prices rounded to each stock's NSE tick size (Kite instrument list), entry and stop
-    rounded away from each other, so they can be placed as they are
+  - prices rounded to each stock's NSE tick size (Kite instrument list); the stop is
+    rounded away from the entry, so it can be placed as it is
   - size: Rs 400 risk per trade, exposure capped at Rs 1,00,000 (Rs 20k x 5 MIS)
 Prints a short list: stock, buy/sell price, SL and target. --json saves every detail.
 Educational screening only. Not investment advice.
@@ -45,8 +45,6 @@ FILL_GAP = 8.0                   # weakest RSI gap allowed when filling up to 3 
 VWAP_MAX = 0.3                   # % price may sit beyond VWAP against the trade
 PDHL_TOL, LVL_TOL = 0.5, 0.25    # % distance that counts as "at the level"
 MIN_RISK_PCT = 0.15              # tighter stops are noise, and charges eat them
-TRIGGER_BUFFER = 0.0002          # stop-entry 0.02% beyond the trigger level
-ORDER_VALID_TILL = "10:45"       # cancel unfilled stop-entry orders after this
 TARGET_R = 2.5                   # one target, in multiples of the risk
 RISK_RS, MAX_EXPOSURE, LEVERAGE = 400.0, 100000.0, 5.0
 TOP, MIN_SHOW = 5, 3
@@ -246,17 +244,17 @@ def scan_stock(sym, d, today, nifty_chg, tick=None):
             i2, p2 = s["i2"], s["p2"]
             sgn = 1 if side == "LONG" else -1
             tk = tick or band_tick(p2)
-            stop_dir, entry_dir = ("down", "up") if side == "LONG" else ("up", "down")
-            stop = to_tick(p2 * (1 - sgn * 0.0005), tk, stop_dir)
+            stop = to_tick(p2 * (1 - sgn * 0.0005), tk, "down" if side == "LONG" else "up")
             if (side == "LONG" and (lo[i2 + 1:] <= stop).any()) or (side == "SHORT" and (hi[i2 + 1:] >= stop).any()):
                 continue                           # swing already broken
-            # Entry = stop-entry order just beyond the trigger (the high/low between the two swings).
-            # Backtest: entering at market even 5-10 min late loses most of the edge; the trigger does not.
-            entry = to_tick(s["neck"] * (1 + sgn * TRIGGER_BUFFER), tk, entry_dir)
+            # Entry = market on the next candle, once the divergence is confirmed (2 candles after
+            # the swing). Only divergences confirmed by the last closed candle count: the backtest
+            # lost most of the edge when entering 5-10 min after confirmation.
+            fresh = bool(i2 == len(d) - 1 - PIV_R)
+            entry = to_tick(price, tk, "near")
             risk = sgn * (entry - stop)
             if risk <= 0:
                 continue
-            triggered = bool(sgn * (price - s["neck"]) > 0)   # already beyond the trigger: too late
             qty = int(min(RISK_RS / risk, MAX_EXPOSURE / entry))
             if qty < 1:
                 continue
@@ -278,7 +276,7 @@ def scan_stock(sym, d, today, nifty_chg, tick=None):
                 rsi1=round(s["r1"], 1), rsi2=round(s["r2"], 1),
                 swing_time=d.index[i2].strftime("%H:%M"), swing_price=round(p2, 2),
                 swing1_time=d.index[s["i1"]].strftime("%d %b %H:%M"), trigger=round(s["neck"], 2),
-                triggered=triggered, price=round(price, 2), tick=tk,
+                fresh=fresh, price=round(price, 2), tick=tk,
                 entry=entry, stop=stop, target=target, qty=qty, risk_rs=round(qty * risk),
                 margin_rs=round(qty * entry / LEVERAGE), charges_rs=round(charges(entry, target, qty, side)),
                 risk_pct=round(risk_pct, 2), nifty_ok=bool(nifty_ok), risk_ok=bool(risk_pct >= MIN_RISK_PCT),
@@ -322,8 +320,8 @@ def main():
     def rank(x):
         return (-x["stars"], x["type"] != "Regular", -x["gap"])
     tradable = [x for x in rows if x["nifty_ok"] and x["risk_ok"]]
-    late = [x for x in tradable if x["triggered"] and not x["problems"]]
-    waiting = [x for x in tradable if not x["triggered"]]
+    late = [x for x in tradable if not x["fresh"] and not x["problems"]]
+    waiting = [x for x in tradable if x["fresh"]]
     good = sorted([x for x in waiting if not x["problems"]], key=rank)
     picks = good[:TOP]
     if len(picks) < MIN_SHOW:                      # fill to 3 with the next best, marked weaker
@@ -339,13 +337,13 @@ def main():
     else:
         for k, x in enumerate(picks, 1):
             mark = " ⚠️" if x["problems"] else ""
-            way = "🟢 BUY above" if x["side"] == "LONG" else "🔴 SELL below"
+            way = "🟢 BUY now" if x["side"] == "LONG" else "🔴 SELL now"
             print(f"{k}. {x['stock']}{mark} {way} {fmt(x['entry'], x['tick'])}\n"
                   f"   - SL {fmt(x['stop'], x['tick'])} · Target {fmt(x['target'], x['tick'])}")
         weak = " · ⚠️ = weaker pick" if any(x["problems"] for x in picks) else ""
-        print(f"\nOrder valid till {ORDER_VALID_TILL}{weak}")
-    print(f"(scanned {len(ok)} stocks · {len(rows)} divergences · {len(good)} passed · {len(late)} already "
-          f"triggered · {source})", file=sys.stderr)
+        print(f"\nEnter at market now (next candle) · price = {(asof - pd.Timedelta(minutes=5)).hour}:{asof - pd.Timedelta(minutes=5):%M} candle close{weak}")
+    print(f"(scanned {len(ok)} stocks · {len(rows)} divergences · {len(good)} passed · {len(late)} confirmed "
+          f"earlier, skipped as late · {source})", file=sys.stderr)
     if args.json:
         with open(args.json, "w") as f:
             json.dump({"asof": str(asof), "nifty_chg": nifty_chg, "picks": picks, "all": rows}, f, indent=1, default=str)

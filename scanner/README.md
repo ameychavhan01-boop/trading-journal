@@ -13,19 +13,19 @@ python3 scanner/divergence_scan.py --json details.json       # also save every d
 Needs Python 3 with `pandas`, `numpy`, `requests`, and network access to
 `query1.finance.yahoo.com` (5-minute candles) and `api.kite.trade` (F&O stock list and tick sizes).
 
-Example (replay of 8 Dec 2026, 9:40):
+Example (replay of 4 Dec 2026, 9:40):
 
 ```
-📊 RSI divergence · Tue 8 Dec · 9:40
+📊 RSI divergence · Fri 4 Dec · 9:40
 
-1. GVT&D 🟢 BUY above 4,172.7
-   - SL 4,125.2 · Target 4,291.4
-2. PIIND ⚠️ 🟢 BUY above 1,640.1
-   - SL 1,617.1 · Target 1,697.6
-3. TORNTPHARM ⚠️ 🟢 BUY above 4,982.0
-   - SL 4,929.5 · Target 5,113.0
+1. TIINDIA 🔴 SELL now 2,248.3
+   - SL 2,273.3 · Target 2,185.8
+2. PNB 🔴 SELL now 145.75
+   - SL 146.26 · Target 144.48
+3. UPL ⚠️ 🔴 SELL now 565.65
+   - SL 569.05 · Target 557.15
 
-Order valid till 10:45 · ⚠️ = weaker pick
+Enter at market now (next candle) · price = 9:35 candle close · ⚠️ = weaker pick
 ```
 
 ## Rules
@@ -38,13 +38,21 @@ Order valid till 10:45 · ⚠️ = weaker pick
 | Must pass | RSI gap > 12, Nifty moving the same way (vs today's open), price not >0.3% beyond VWAP against the trade, stop ≥ 0.15% away |
 | Levels | Strong: prev day high/low (±0.5%), old swings from the last 10 days (±0.25%). Normal: prev close, today's open. Bonus: pivot/CPR (no stars) |
 | Rating | ⭐⭐⭐ = strong level + 1 more level, ⭐⭐ = 1 strong level |
-| Entry | Stop-entry order just beyond the trigger (high/low between the two swings), valid till 10:45. Setups already past their trigger at 9:40 are skipped |
+| Entry | At market on the next candle once the divergence is confirmed. Only divergences confirmed by the 9:35 candle are shown; ones confirmed earlier are skipped as late, so some days show fewer than 3 |
 | Stop / target | Just beyond the divergence swing / one target at 2.5R |
-| Prices | Rounded to each stock's NSE tick size (Kite list), entry and SL rounded away from each other, so Kite accepts them as they are |
+| Prices | Rounded to each stock's NSE tick size (Kite list); SL rounded away from the entry, so Kite accepts it as it is |
 | Size | ₹400 risk per trade (2% of ₹20k), max ₹1L exposure (5x MIS). Qty = ₹400 ÷ (entry − SL) |
-| List | Top 5 by stars, regular before hidden, then RSI gap. At least 3 (extras marked ⚠️ weaker) |
+| List | Top 5 by stars, regular before hidden, then RSI gap. Filled up to 3 with weaker fresh setups (marked ⚠️) when there are any |
 
-## Replay of this exact scanner (49 trading days, Sep–Dec 2026)
+## Backtest notes
+
+Next-candle entry right after the divergence is confirmed made about +0.15R per trade in the
+backtest. Entering 5 minutes late made +0.09R, and 10 minutes late +0.04R, so don't chase.
+
+The replay below was run with the earlier trigger entry ("buy above" the high between the two
+swings), before the switch to next-candle entry. It has not been re-run with next-candle entry.
+
+## Replay with the earlier trigger entry (49 trading days, Sep–Dec 2026)
 
 | Result | Value |
 |---|---|
